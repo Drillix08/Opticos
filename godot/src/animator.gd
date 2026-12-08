@@ -20,8 +20,11 @@ var gridline_thickness :float = 1.0
 
 var functionValues: Array[Vector2] = [Vector2(-1, -1)]
 var functionLines: Array[Array]
-var animProgLeft: float = Util.convert_to_real_coords(origin, Vector2(-1,0)).x
-var animProgRight: float = Util.convert_to_real_coords(origin, Vector2(window_width + 1,0)).x
+# old assignment values, not sure why they were some complicated, but not removing them just yet
+#animProgLeft = Util.convert_to_real_coords(origin, Vector2(-1,0)).x
+#animProgRight = Util.convert_to_real_coords(origin, Vector2(window_width + 1,0)).x
+var animProgLeft: float = -1
+var animProgRight: float = window_width + 1
 
 var pause: bool = false
 var frameOffset: int = 0
@@ -60,11 +63,22 @@ func _ready() -> void:
 
 
 func _draw() -> void:
+	if (animating_derivative):
+		draw_line(secant_line_left, secant_line_right, lineColor)
+	if (animating_integral):
+		draw_integral_rectangles()
+
+	# this if for drawing on top of integral
+	for line in functionLines:
+		if(line[0].x < animProgLeft || line[1].x > animProgRight): draw_line(line[0], line[1], lineColor, 2)
+		else: draw_line(line[0], line[1], functionColor, 2)
+
+func draw_integral_rectangles():
 	const LABEL_LIMIT = 64
 	const X_LABEL_OFFSET = 5.0
 	const TOP_LABEL_OFFSET = 10.0
 	const BOTTOM_LABEL_OFFSET = 20.0
-	draw_line(secant_line_left, secant_line_right, lineColor)
+
 	for rectangle in rectangles: 
 		draw_rect(rectangle, lineColor)
 		if rectangle.size[0] > 1: # do not draw the border on the final iteration
@@ -87,11 +101,6 @@ func _draw() -> void:
 			#draw_string(ThemeDB.fallback_font,
 			#		Vector2(rectangle.position.x + X_LABEL_OFFSET, width_label_y_pos),
 			#		"%.1f" % rectangle.size.x)
-	# this if for drawing on top of integral
-	for line in functionLines:
-		if(line[0].x < animProgLeft || line[1].x > animProgRight): draw_line(line[0], line[1], lineColor, 2)
-		else: draw_line(line[0], line[1], functionColor, 2)
-	
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(_delta: float) -> void:
@@ -107,6 +116,15 @@ func prepare_to_animate(_function_values: Array[Vector2], _origin: Vector2, _gri
 	functionLines = _functionLines
 	origin = _origin
 	grid_spacing = _grid_spacing
+
+func stop_animate():
+	finished = true
+	
+	$AnimationControls.visible = false
+	pause = false;
+	animProgLeft = -1
+	animProgRight = window_width + 1
+	
 
 func update_position(point: Vector2, rect: TextureRect, label: CoordLabel):
 	var coords: Vector2 = Util.convert_to_real_coords(origin, point)
@@ -156,13 +174,9 @@ func animate_Limit(_limit: float, _left: bool, _right: bool):
 	add_child(coordLabelRight)
 
 func stop_animate_limit():
-	finished = true
-	
-	$AnimationControls.visible = false
 	animating_limit = false;
-	pause = false;
-	animProgLeft = Util.convert_to_real_coords(origin, Vector2(-1,0)).x
-	animProgRight = Util.convert_to_real_coords(origin, Vector2(window_width + 1,0)).x
+	stop_animate()
+	
 	functionLines.clear()
 	leftPosition = -1
 	rightPosition = -1
@@ -228,7 +242,6 @@ func animate_Limit_Step():
 		if(right): animProgRight = rightPosition
 		queue_redraw()
 	else:
-		animating_limit = false
 		$AnimationControls/FinishButton.visible = true
 
 
@@ -237,11 +250,12 @@ func animate_Limit_Step():
 func animate_derivative(x: float):
 	animating_derivative = true
 	$AnimationControls.visible = true
+	$AnimationControls/FinishButton.visible = false;
 	
 	# display box for equation of line
-	var line_slope: CoordLabel = CoordLabel.new()
-	line_slope.position = Vector2(10, 50)
-	add_child(line_slope)
+	var line_slope_display: CoordLabel = CoordLabel.new()
+	line_slope_display.position = Vector2(10, 50)
+	add_child(line_slope_display)
 	
 	x = floorf(x*grid_spacing) 
 	var target: Vector2
@@ -263,7 +277,7 @@ func animate_derivative(x: float):
 		print("Target x coordinate not on screen")
 		$AnimationControls.visible = false
 		animating = false
-		line_slope.free()
+		line_slope_display.free()
 		target_point.free()
 		return
 	
@@ -274,7 +288,7 @@ func animate_derivative(x: float):
 	rect.texture = load("res://assets/graph_environment/yellow_circle.png")
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.size = Vector2(10, 10)
-	add_child(rect)		
+	add_child(rect)
 	var coordLabel: CoordLabel = CoordLabel.new()
 	add_child(coordLabel)
 	while Util.convert_to_real_coords(origin, functionValues[i])[0] > int(x):
@@ -295,7 +309,7 @@ func animate_derivative(x: float):
 		# y = mx + b
 		var m: float = ( pos[1] - target[1] ) / ( pos[0] - target[0] )
 		var b: float = target[1] - m*target[0]
-		line_slope.text = "Slope: %.3f" % m
+		line_slope_display.text = "Slope: %.3f" % m
 		var left: float = -(origin.x + window_width/2.0)
 		var right: float = left + window_width
 		var x0: float = (left)/grid_spacing
@@ -324,20 +338,27 @@ func animate_derivative(x: float):
 	
 	# freeing components added to the script
 	rect.free()
-	line_slope.free()
+	line_slope_display.free()
 	coordLabel.free()
 	target_point.free()
 	secant_line_left = Vector2.ZERO
 	secant_line_right = Vector2.ZERO
 	functionLines.clear()
 	queue_redraw()
+
+func stop_animate_derivative():
+	animating_derivative = false
+	stop_animate()
 	
+
+
 func animate_Integral(type: String, left_bound: float, right_bound: float, expr: String):
 	if type not in ["LEFT", "RIGHT"]:
 		print("Invalid argument")
 		return
 	if right_bound < left_bound: return
 	animating = true
+	animating_integral = true
 	$AnimationControls.visible = true
 	
 	var area_display: CoordLabel = CoordLabel.new()
@@ -450,7 +471,9 @@ func _on_back_pressed() -> void:
 	step_frame.emit(-1)
 
 func _on_finish_button_pressed() -> void:
-	stop_animate_limit()
+	if (animating_limit):
+		stop_animate_limit()
+
 
 func _on_speed_up_pressed() -> void:
 	speed_multiplier = clampf(speed_multiplier * 2, 0.015625, 64)
